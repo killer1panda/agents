@@ -28,8 +28,8 @@ from livekit.agents import (
     APIStatusError,
     APITimeoutError,
 )
-from livekit.agents.llm import CacheBreakpoint, ChatContext, Tool, function_tool
-from livekit.agents.llm.chat_context import Instructions
+from livekit.agents.llm import AgentHandoff, CacheBreakpoint, ChatContext, Tool, function_tool
+from livekit.agents.llm.chat_context import DYNAMIC_INSTRUCTIONS_MESSAGE_ID, Instructions
 from livekit.agents.voice.generation import mark_instructions_cache_boundary, update_instructions
 from livekit.plugins.openai import LLM, STT, TTS, responses
 
@@ -1231,6 +1231,22 @@ async def test_with_vlmrun_greeting_gets_a_placeholder_user_turn(
     assert [m["role"] for m in messages] == ["system", "user", "assistant"]
     assert messages[1]["content"] == "(empty)"
     assert len(ctx.items) == 2, "the caller's context is not modified"
+
+
+async def test_with_vlmrun_greeting_after_leading_metadata_keeps_system_first(
+    vlmrun_transport: _VLMRunTransport,
+) -> None:
+    ctx = ChatContext([AgentHandoff(old_agent_id="agent-a", new_agent_id="agent-b")])
+    ctx.add_message(role="system", content="Greet the user.")
+    ctx.add_message(
+        id=DYNAMIC_INSTRUCTIONS_MESSAGE_ID,
+        role="system",
+        content="Caller is VIP.",
+    )
+    messages = json.loads((await _vlmrun_request(vlmrun_transport, ctx)).content)["messages"]
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert messages[0]["content"] == "Greet the user.\nCaller is VIP."
+    assert messages[1]["content"] == "(empty)"
 
 
 async def test_with_vlmrun_later_instructions_stay_after_the_history(
