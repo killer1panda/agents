@@ -21,6 +21,8 @@ pub trait SessionCheckpoint: Send + Sync {
 pub struct RemoteSendContext {
     pub default_context: Option<String>,
     pub transcript: Vec<crate::ChatItem>,
+    /// A reserved answer can itself come from an upstream agent.
+    pub caller_response: bool,
 }
 
 /// Owner-qualified input occurrence. Local continuation and remote transport remain distinct.

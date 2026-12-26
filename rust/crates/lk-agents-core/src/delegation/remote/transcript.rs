@@ -1,5 +1,5 @@
 //! Delegation shares recent dialogue. The business message and response claim stay intact.
-use crate::a2a::caller_history::{CallerHistory, MAX_CHARS, MAX_MESSAGES};
+use crate::a2a::caller_history::{CallerHistory, MAX_CHARS, MAX_MESSAGES, is_frontend_request};
 use lk_agents_abi::delegation::remote::{A2AJournalPayload, A2ARequest, RemoteAgentState};
 use lk_agents_abi::session::{InputRequestRef, RemoteSendContext, snapshot::SessionSnapshot};
 use lk_agents_abi::{ChatItem, ChatMessage, Role};
@@ -60,7 +60,7 @@ pub fn context(
 ) -> RemoteSendContext {
     let mut result = RemoteSendContext {
         default_context: remote.and_then(|r| r.default_context_id.clone()),
-        transcript: Vec::new(),
+        ..Default::default()
     };
     let mut history = state.chat_history.as_slice();
     // A delayed send cannot carry anything said after the reserved answer. The answer
@@ -68,6 +68,8 @@ pub fn context(
     if let Some(answer) = answer {
         let Some(id) = remote.and_then(|r| human_id(r, answer)) else { return result };
         let Some(index) = history.iter().position(|m| m.id == id) else { return result };
+        result.caller_response =
+            history[index].role == Role::User && !is_frontend_request(&history[index]);
         history = &history[..index];
     }
     let previous = remote.zip(task).map(|(r, t)| delivered(r, t)).unwrap_or_default();
@@ -112,6 +114,7 @@ fn follow_up(
     for message in history {
         if !matches!(message.role, Role::User | Role::Assistant)
             || elsewhere.contains(message.id.as_str())
+            || is_frontend_request(message)
         {
             continue;
         }
@@ -169,7 +172,7 @@ fn recent<'a>(
             }
         }
         in_speech = speech;
-        if !elsewhere.contains(message.id.as_str()) {
+        if !elsewhere.contains(message.id.as_str()) && !is_frontend_request(message) {
             let Some(left) = chars.checked_sub(text.chars().count()) else { break };
             chars = left;
             result.push(ChatItem::Message(message.clone()));
